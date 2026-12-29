@@ -1,0 +1,46 @@
+[package]
+name = "rdm"
+version = "0.1.0"
+description = "The login manager of the RNOME desktop"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+default-run = "rdm"
+
+[features]
+# The programs themselves, while login screens need only the messages.
+default = ["programs"]
+programs = ["dep:nix", "dep:pam-client2", "dep:rustix", "dep:tracing", "dep:tracing-subscriber", "dep:zbus"]
+
+[[bin]]
+name = "rdm"
+path = "src/main.rs"
+required-features = ["programs"]
+
+[[bin]]
+name = "rdm-session"
+path = "src/bin/rdm-session.rs"
+required-features = ["programs"]
+
+[dependencies]
+nix = { version = "0.31", features = ["user"], optional = true }
+pam-client2 = { version = "0.5.6", default-features = false, optional = true }
+rustix = { version = "1", features = ["fs", "net", "process", "termios"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = { version = "0.1", optional = true }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt"], optional = true }
+zbus = { version = "6", optional = true }
+zeroize = { version = "1", features = ["serde"] }
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+debug = "line-tables-only"

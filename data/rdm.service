@@ -1,0 +1,20 @@
+[Unit]
+Description=RNOME login manager
+Conflicts=getty@tty1.service
+After=getty@tty1.service systemd-user-sessions.service plymouth-quit.service dbus.socket
+Wants=dbus.socket
+OnFailure=getty@tty1.service
+StartLimitIntervalSec=60
+StartLimitBurst=2
+
+[Service]
+ExecStart=/usr/bin/rdm
+Restart=on-failure
+KillMode=mixed
+RuntimeDirectory=rdm
+RuntimeDirectoryMode=0711
+StateDirectory=rdm
+StateDirectoryMode=0711
+
+[Install]
+Alias=display-manager.service
