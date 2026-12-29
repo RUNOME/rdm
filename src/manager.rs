@@ -221,7 +221,10 @@ impl Manager {
         thread::Builder::new().name("greeter".to_owned()).spawn(move || {
             loop {
                 let message = receive::<FromGreeter>(&mut from).unwrap_or_else(|error| {
-                    warn!(%error, "The login screen cannot be understood");
+                    // A login screen that ends early may leave messages unread.
+                    if error.kind() != io::ErrorKind::ConnectionReset {
+                        warn!(%error, "The login screen cannot be understood");
+                    }
                     None
                 });
                 let is_last = message.is_none();
