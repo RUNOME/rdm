@@ -9,7 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rdm::messages::{Class, FromGreeter, FromSession, PowerAction, SessionPlan, ToGreeter, ToSession, receive, send};
+use rdm::messages::{
+    Class, DisplayKind, FromGreeter, FromSession, PowerAction, SessionPlan, ToGreeter, ToSession, receive, send,
+};
 use rustix::net::sockopt::socket_peercred;
 use tracing::{info, warn};
 
@@ -147,6 +149,7 @@ impl Manager {
             account: self.settings.greeter_account.clone(),
             terminal: self.settings.terminal,
             command: self.settings.greeter_command.clone(),
+            display: DisplayKind::Wayland,
             desktop_names: "RUNOME:GNOME".to_owned(),
             variables: self.settings.variables.clone(),
         })?;
@@ -286,6 +289,7 @@ impl Manager {
             account: account.clone(),
             terminal: self.settings.terminal,
             command: desktop.command.clone(),
+            display: desktop.display,
             desktop_names: desktop.names.clone(),
             variables: self.settings.variables.clone(),
         };
@@ -401,6 +405,7 @@ read -r open && echo '"Opened"' && echo "$plan" > "$0.opened"
                 name: "RUNOME".to_owned(),
             },
             command: "runome-session".to_owned(),
+            display: DisplayKind::Wayland,
             names: "RUNOME".to_owned(),
         }];
         Rig { folder, manager }

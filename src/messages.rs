@@ -68,6 +68,14 @@ pub enum Class {
     User,
 }
 
+/// What draws the windows of a desktop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DisplayKind {
+    Wayland,
+    /// Needs an X server that is started first.
+    X11,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionPlan {
     pub class: Class,
@@ -76,6 +84,7 @@ pub struct SessionPlan {
     pub terminal: u32,
     /// The command line of the desktop or login screen.
     pub command: String,
+    pub display: DisplayKind,
     /// The names of the desktop for its programs, separated by colons.
     pub desktop_names: String,
     /// More variables for the programs of the session.

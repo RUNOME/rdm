@@ -16,7 +16,7 @@ use std::{
 
 use nix::unistd::{Uid, User, initgroups, setgid, setuid};
 use pam_client2::{Context, ConversationHandler, ErrorCode, Flag, Session};
-use rdm::messages::{Class, FromSession, SessionPlan, ToSession, receive, send};
+use rdm::messages::{Class, DisplayKind, FromSession, SessionPlan, ToSession, receive, send};
 use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process, setsid};
 use tracing::{debug, error, warn};
 use tracing_subscriber::EnvFilter;
@@ -25,12 +25,19 @@ const USER_RULES: &str = "rdm-password";
 const GREETER_RULES: &str = "rdm-greeter";
 /// Tells this program to become the user instead of logging one in.
 const LAUNCH: &str = "--launch";
+/// Tells this program to start an X server and a desktop on it, as the user.
+const WITH_X11: &str = "--x11";
 const LOGIN_SHELL: &str = "login-shell";
+/// A login shell whose input is the text console, which only an X server needs.
+const CONSOLE_SHELL: &str = "console-shell";
 const DIRECT: &str = "direct";
 const SEAT: &str = "seat0";
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin";
 /// How long a desktop may take to close its programs.
 const STOP_TIME: Duration = Duration::from_secs(10);
+
+#[path = "../x11.rs"]
+mod x11;
 
 type AnyError = Box<dyn std::error::Error>;
 
@@ -107,10 +114,14 @@ fn session_variables(plan: &SessionPlan) -> Vec<(String, String)> {
         Class::Greeter => "greeter",
         Class::User => "user",
     };
+    let kind = match plan.display {
+        DisplayKind::Wayland => "wayland",
+        DisplayKind::X11 => "x11",
+    };
     let mut variables = vec![
         ("XDG_SEAT".to_owned(), SEAT.to_owned()),
         ("XDG_VTNR".to_owned(), plan.terminal.to_string()),
-        ("XDG_SESSION_TYPE".to_owned(), "wayland".to_owned()),
+        ("XDG_SESSION_TYPE".to_owned(), kind.to_owned()),
         ("XDG_SESSION_CLASS".to_owned(), class.to_owned()),
     ];
     if let Some(first) = plan.desktop_names.split(':').find(|name| !name.is_empty()) {
@@ -127,13 +138,24 @@ fn terminal_file(number: u32) -> String {
 
 /// Starts the desktop as the user, through this program because only a new process can change its user safely.
 fn start(plan: &SessionPlan, account: &str, session: &Session<Conversation>) -> io::Result<Child> {
-    let kind = match plan.class {
-        Class::Greeter => DIRECT,
-        Class::User => LOGIN_SHELL,
+    let kind = match (plan.class, plan.display) {
+        (Class::Greeter, _) => DIRECT,
+        (Class::User, DisplayKind::Wayland) => LOGIN_SHELL,
+        (Class::User, DisplayKind::X11) => CONSOLE_SHELL,
     };
-    let mut command = Command::new(env::current_exe()?);
+    let own_program = env::current_exe()?;
+    let line = match plan.display {
+        DisplayKind::Wayland => plan.command.clone(),
+        DisplayKind::X11 => format!(
+            "{} {WITH_X11} {} {}",
+            own_program.display(),
+            plan.terminal,
+            plan.command
+        ),
+    };
+    let mut command = Command::new(own_program);
     command
-        .args([LAUNCH, account, &terminal_file(plan.terminal), &plan.command, kind])
+        .args([LAUNCH, account, &terminal_file(plan.terminal), &line, kind])
         .env_clear()
         .stdin(Stdio::null())
         // The output is where this program talks to the manager.
@@ -217,12 +239,11 @@ fn serve() -> Result<ExitCode, AnyError> {
 }
 
 /// Becomes the user and turns into the desktop, so this returns only after an error.
-fn launch(account: &str, terminal: &str, command: &str, has_login_shell: bool) -> Result<ExitCode, AnyError> {
+fn launch(account: &str, terminal: &str, command: &str, kind: &str) -> Result<ExitCode, AnyError> {
     let user = User::from_name(account)?.ok_or("the account does not exist")?;
     setsid()?;
     let terminal = OpenOptions::new().read(true).write(true).open(terminal)?;
     ioctl_tiocsctty(&terminal)?;
-    drop(terminal);
     initgroups(&CString::new(user.name.as_str())?, user.gid)?;
     setgid(user.gid)?;
     setuid(user.uid)?;
@@ -233,17 +254,20 @@ fn launch(account: &str, terminal: &str, command: &str, has_login_shell: bool) -
         warn!(%error, folder = %user.dir.display(), "The home folder cannot be used");
         env::set_current_dir("/")?;
     }
-    let mut program = if has_login_shell {
-        let mut shell = Command::new(&user.shell);
-        // A login shell reads the profile of the user first.
-        shell.args(["-l", "-c", &format!("exec {command}")]);
-        shell
-    } else {
+    let mut program = if kind == DIRECT {
         let mut words = command.split_whitespace();
         let mut program = Command::new(words.next().ok_or("there is no command")?);
         program.args(words);
         program
+    } else {
+        let mut shell = Command::new(&user.shell);
+        // A login shell reads the profile of the user first.
+        shell.args(["-l", "-c", &format!("exec {command}")]);
+        shell
     };
+    if kind == CONSOLE_SHELL {
+        program.stdin(terminal);
+    }
     program
         .env("HOME", &user.dir)
         .env("USER", &user.name)
@@ -266,7 +290,12 @@ fn main() -> ExitCode {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match words[..] {
         [] => serve(),
-        [LAUNCH, account, terminal, command, kind] => launch(account, terminal, command, kind == LOGIN_SHELL),
+        [LAUNCH, account, terminal, command, kind] => launch(account, terminal, command, kind),
+        [WITH_X11, terminal, ref desktop @ ..] => match x11::run(terminal, desktop) {
+            Ok(true) => Ok(ExitCode::SUCCESS),
+            Ok(false) => Ok(ExitCode::FAILURE),
+            Err(error) => Err(error.into()),
+        },
         _ => Err("this program is started by rdm, the login manager".into()),
     };
     result.unwrap_or_else(|error| {
