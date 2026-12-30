@@ -256,7 +256,7 @@ fn launch(account: &str, terminal: &str, command: &str, has_login_shell: bool) -
 }
 
 fn main() -> ExitCode {
-    let filter = EnvFilter::try_from_env("RNOME_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_env("RUNOME_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(io::stderr)

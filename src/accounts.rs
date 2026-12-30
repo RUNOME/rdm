@@ -126,7 +126,7 @@ mod tests {
         let file = std::env::temp_dir().join(format!("rdm-memory-{}", std::process::id()));
         let mut memory = Memory::load(&file);
         assert_eq!(memory, Memory::default());
-        memory.remember("amy", "rnome");
+        memory.remember("amy", "runome");
         memory.save(&file).expect("the folder for temporary files is writable");
         assert_eq!(Memory::load(&file), memory);
         fs::write(&file, "{").expect("the file is ours");

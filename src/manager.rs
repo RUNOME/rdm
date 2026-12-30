@@ -147,7 +147,7 @@ impl Manager {
             account: self.settings.greeter_account.clone(),
             terminal: self.settings.terminal,
             command: self.settings.greeter_command.clone(),
-            desktop_names: "RNOME:GNOME".to_owned(),
+            desktop_names: "RUNOME:GNOME".to_owned(),
             variables: self.settings.variables.clone(),
         })?;
         let mut is_over = false;
@@ -397,11 +397,11 @@ read -r open && echo '"Opened"' && echo "$plan" > "$0.opened"
         let mut manager = Manager::new(settings, listener).expect("threads can start");
         manager.desktops = vec![Installed {
             desktop: Desktop {
-                id: "rnome".to_owned(),
-                name: "RNOME".to_owned(),
+                id: "runome".to_owned(),
+                name: "RUNOME".to_owned(),
             },
-            command: "rnome-session".to_owned(),
-            names: "RNOME".to_owned(),
+            command: "runome-session".to_owned(),
+            names: "RUNOME".to_owned(),
         }];
         Rig { folder, manager }
     }
@@ -446,7 +446,7 @@ read -r open && echo '"Opened"' && echo "$plan" > "$0.opened"
             ToGreeter::Choices { .. }
         ));
         for (answer, is_right) in [("wrong", false), ("open", true)] {
-            send(screen.get_mut(), &begin("rnome")).expect("the manager listens");
+            send(screen.get_mut(), &begin("runome")).expect("the manager listens");
             assert!(matches!(
                 next_answer(&mut manager, &mut screen),
                 ToGreeter::Ask { is_secret: true, .. }
@@ -463,7 +463,7 @@ read -r open && echo '"Opened"' && echo "$plan" > "$0.opened"
         );
         manager.keep_session(login);
         let plan = fs::read_to_string(folder.join("session.opened")).expect("the desktop was started");
-        assert!(plan.contains("rnome-session"));
+        assert!(plan.contains("runome-session"));
         assert_eq!(manager.memory.last_account.as_deref(), Some("amy"));
         fs::remove_dir_all(folder).expect("the folder is ours");
     }
@@ -475,7 +475,7 @@ read -r open && echo '"Opened"' && echo "$plan" > "$0.opened"
         next_answer(&mut manager, &mut first);
         send(first.get_mut(), &begin("missing")).expect("the manager listens");
         assert!(matches!(next_answer(&mut manager, &mut first), ToGreeter::Refused(_)));
-        send(first.get_mut(), &begin("rnome")).expect("the manager listens");
+        send(first.get_mut(), &begin("runome")).expect("the manager listens");
         next_answer(&mut manager, &mut first);
         assert!(manager.login.is_some());
         let mut second = connect(&folder);

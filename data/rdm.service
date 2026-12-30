@@ -1,5 +1,5 @@
 [Unit]
-Description=RNOME login manager
+Description=RUNOME login manager
 Conflicts=getty@tty1.service
 After=getty@tty1.service systemd-user-sessions.service plymouth-quit.service dbus.socket
 Wants=dbus.socket

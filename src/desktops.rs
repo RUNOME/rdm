@@ -11,7 +11,7 @@ use tracing::warn;
 
 const FOLDERS: [&str; 2] = ["/usr/local/share/wayland-sessions", "/usr/share/wayland-sessions"];
 /// The desktop that is chosen unless the user takes another one.
-const OWN_DESKTOP: &str = "rnome";
+const OWN_DESKTOP: &str = "runome";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installed {
@@ -105,20 +105,20 @@ pub fn installed() -> Vec<Installed> {
 mod tests {
     use super::*;
 
-    const ENTRY: &str = "[Desktop Entry]\nName=RNOME\nExec=rnome-session --a b\nTryExec=rnome-session\n\
-                         DesktopNames=RNOME;GNOME;\n[Other]\nName=Wrong\n";
+    const ENTRY: &str = "[Desktop Entry]\nName=RUNOME\nExec=runome-session --a b\nTryExec=runome-session\n\
+                         DesktopNames=RUNOME;GNOME;\n[Other]\nName=Wrong\n";
 
     #[test]
     fn a_description_is_read() {
-        let installed = parse("rnome", ENTRY, |_| true).expect("the entry is whole");
-        assert_eq!(installed.desktop.name, "RNOME");
-        assert_eq!(installed.command, "rnome-session --a b");
-        assert_eq!(installed.names, "RNOME:GNOME");
+        let installed = parse("runome", ENTRY, |_| true).expect("the entry is whole");
+        assert_eq!(installed.desktop.name, "RUNOME");
+        assert_eq!(installed.command, "runome-session --a b");
+        assert_eq!(installed.names, "RUNOME:GNOME");
     }
 
     #[test]
     fn desktops_that_cannot_start_are_left_out() {
-        assert_eq!(parse("rnome", ENTRY, |_| false), None);
+        assert_eq!(parse("runome", ENTRY, |_| false), None);
         assert_eq!(
             parse("x", &format!("{ENTRY}[Desktop Entry]\nHidden=true\n"), |_| true),
             None

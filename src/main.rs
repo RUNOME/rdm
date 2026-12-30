@@ -1,4 +1,4 @@
-//! The login manager of the RNOME desktop.
+//! The login manager of the RUNOME desktop.
 
 mod accounts;
 mod desktops;
@@ -22,12 +22,12 @@ use tracing_subscriber::EnvFilter;
 
 use crate::manager::{Manager, Settings};
 
-const HELP: &str = "rdm, the login manager of the RNOME desktop
+const HELP: &str = "rdm, the login manager of the RUNOME desktop
 
 Usage: rdm [options]
 
   --terminal NUMBER  Use this text console, which is 1 without the option
-  --greeter COMMAND  Show this login screen instead of rnome-shell --greeter
+  --greeter COMMAND  Show this login screen instead of runome-shell --greeter
   --help             Show this text
 
 The system starts this program as the service rdm.service.";
@@ -70,7 +70,7 @@ struct Options {
 fn parse_options(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
     let mut options = Options {
         terminal: 1,
-        greeter: "rnome-shell --greeter".to_owned(),
+        greeter: "runome-shell --greeter".to_owned(),
         is_help: false,
     };
     let mut arguments = arguments.into_iter();
@@ -214,7 +214,7 @@ fn main() -> ExitCode {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
-    let filter = EnvFilter::try_from_env("RNOME_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_env("RUNOME_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(io::stderr)
