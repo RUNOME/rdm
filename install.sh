@@ -12,7 +12,9 @@ files="\
 644 data/rdm.sysusers /usr/lib/sysusers.d/rdm.conf
 644 data/rdm.tmpfiles /usr/lib/tmpfiles.d/rdm.conf
 644 data/rdm-password.pam /usr/lib/pam.d/rdm-password
-644 data/rdm-greeter.pam /usr/lib/pam.d/rdm-greeter"
+644 data/rdm-greeter.pam /usr/lib/pam.d/rdm-greeter
+755 data/rdm.openrc /usr/share/rdm/openrc
+755 data/rdm.runit /usr/share/rdm/runit"
 
 case ${1:-install} in
 install)

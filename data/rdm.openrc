@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+
+description="RUNOME login screen"
+command=/usr/bin/rdm
+# The first consoles belong to the text logins.
+command_args="--terminal 7"
+command_background=yes
+pidfile=/run/rdm.pid
+output_logger="logger -t rdm"
+error_logger="logger -t rdm"
+
+depend() {
+    need dbus elogind localmount
+    after bootmisc
+    provide display-manager
+}
+
+start_pre() {
+    checkpath --directory --mode 0711 /run/rdm /var/lib/rdm
+}
