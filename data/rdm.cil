@@ -1,0 +1,6 @@
+; Gives the files of rdm the SELinux labels of a login screen, without which nobody can log in.
+(filecon "/usr/bin/rdm" file (system_u object_r xdm_exec_t ((s0) (s0))))
+(filecon "/usr/lib/rdm/rdm-session" file (system_u object_r bin_t ((s0) (s0))))
+(filecon "/var/lib/rdm(/.*)?" any (system_u object_r xdm_var_lib_t ((s0) (s0))))
+(filecon "/run/rdm(/.*)?" any (system_u object_r xdm_var_run_t ((s0) (s0))))
+(filecon "/var/run/rdm(/.*)?" any (system_u object_r xdm_var_run_t ((s0) (s0))))

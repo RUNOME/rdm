@@ -13,6 +13,7 @@ files="\
 644 data/rdm.tmpfiles /usr/lib/tmpfiles.d/rdm.conf
 644 data/rdm-password.pam /usr/lib/pam.d/rdm-password
 644 data/rdm-greeter.pam /usr/lib/pam.d/rdm-greeter
+644 data/rdm.cil /usr/share/rdm/rdm.cil
 755 data/rdm.openrc /usr/share/rdm/openrc
 755 data/rdm.runit /usr/share/rdm/runit"
 
@@ -28,10 +29,17 @@ install)
         systemd-sysusers rdm.conf
         systemd-tmpfiles --create rdm.conf
         systemctl daemon-reload
+        if [ -e /sys/fs/selinux/enforce ]; then
+            semodule -i /usr/share/rdm/rdm.cil
+            restorecon -RF /usr/bin/rdm /usr/lib/rdm /var/lib/rdm
+        fi
         echo "Run 'systemctl enable rdm' to use this login screen from the next start on."
     fi
     ;;
 remove)
+    if [ -z "$root" ] && [ -e /sys/fs/selinux/enforce ]; then
+        semodule -r rdm
+    fi
     echo "$files" | while read -r _ _ place; do
         rm -f "$root$place"
     done
