@@ -157,7 +157,18 @@ fn change_power(action: PowerAction) -> Result<(), String> {
         .await
         .map(drop)
     })
-    .map_err(|error: zbus::Error| error.to_string())
+    .or_else(|error: zbus::Error| {
+        if is_in_progress(&error) {
+            return Ok(());
+        }
+        Err(error.to_string())
+    })
+}
+
+/// Returns whether the computer already does what it was asked for, such as after closing the lid.
+fn is_in_progress(error: &zbus::Error) -> bool {
+    const IN_PROGRESS: &str = "org.freedesktop.login1.OperationInProgress";
+    matches!(error, zbus::Error::MethodError(name, ..) if name.as_str() == IN_PROGRESS)
 }
 
 /// Brings the text console to the front, on which the login screen appears.
@@ -248,5 +259,21 @@ mod tests {
         let expected = [("XKB_DEFAULT_LAYOUT", "de"), ("XKB_DEFAULT_VARIANT", "nodeadkeys")];
         let expected = expected.map(|(name, value)| (name.to_owned(), value.to_owned()));
         assert_eq!(keyboard_variables(file), expected);
+    }
+
+    /// Returns what a call gives when the other side answers with an error.
+    fn refusal(name: &str) -> zbus::Error {
+        let call = zbus::Message::method_call("/", "Suspend").build(&());
+        let call = call.expect("the call is valid");
+        let answer = zbus::Message::error(&call.header(), name).build(&("no",));
+        answer.expect("the answer is valid").into()
+    }
+
+    #[test]
+    fn a_computer_that_already_goes_to_sleep_did_what_was_asked() {
+        assert!(is_in_progress(&refusal("org.freedesktop.login1.OperationInProgress")));
+        assert!(!is_in_progress(&refusal(
+            "org.freedesktop.login1.SleepVerbNotSupported"
+        )));
     }
 }
