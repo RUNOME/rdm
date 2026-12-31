@@ -11,13 +11,15 @@ use std::{
     process::{Child, Command, ExitCode, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, channel},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use nix::unistd::{Uid, User, initgroups, setgid, setuid};
 use pam_client2::{Context, ConversationHandler, ErrorCode, Flag, Session};
 use rdm::messages::{Class, DisplayKind, FromSession, SessionPlan, ToSession, receive, send};
-use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process, setsid};
+use rustix::process::{
+    Pid, Signal, ioctl_tiocsctty, kill_process, kill_process_group, setsid, test_kill_process_group,
+};
 use tracing::{debug, error, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -35,6 +37,9 @@ const SEAT: &str = "seat0";
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin";
 /// How long a desktop may take to close its programs.
 const STOP_TIME: Duration = Duration::from_secs(10);
+/// How long programs that outlive the desktop may take to end.
+const LEFTOVER_TIME: Duration = Duration::from_secs(3);
+const LEFTOVER_CHECK_INTERVAL: Duration = Duration::from_millis(20);
 
 #[path = "../x11.rs"]
 mod x11;
@@ -183,6 +188,24 @@ fn stop_with_manager(mut input: BufReader<Stdin>, pid: Pid, ended: &Receiver<()>
     }
 }
 
+/// Ends what outlives the first process of a desktop, which may be a wrapper that passes no signals on.
+fn end_leftovers(group: Pid) {
+    for signal in [Signal::TERM, Signal::KILL] {
+        // The only error here means that nothing is left.
+        if kill_process_group(group, signal).is_err() {
+            return;
+        }
+        let deadline = Instant::now() + LEFTOVER_TIME;
+        while Instant::now() < deadline {
+            if test_kill_process_group(group).is_err() {
+                return;
+            }
+            thread::sleep(LEFTOVER_CHECK_INTERVAL);
+        }
+    }
+    warn!("Some programs of the desktop still run");
+}
+
 /// Waits for the desktop to end while watching the manager.
 fn follow(mut child: Child) -> io::Result<bool> {
     let (end, ended) = channel();
@@ -194,6 +217,7 @@ fn follow(mut child: Child) -> io::Result<bool> {
     if end.send(()).is_err() {
         debug!("Nobody waits for the end of the desktop");
     }
+    end_leftovers(pid);
     if !status.success() {
         warn!(%status, "The desktop ended with an error");
     }
@@ -302,4 +326,27 @@ fn main() -> ExitCode {
         error!(%error, "The session could not go on");
         ExitCode::FAILURE
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_outlives_the_desktop() {
+        let obedient = "tail -f /dev/null &";
+        let stubborn = "trap '' TERM; tail -f /dev/null &";
+        for script in [obedient, stubborn] {
+            let mut wrapper = Command::new("sh")
+                .args(["-c", script])
+                .process_group(0)
+                .spawn()
+                .expect("the shell starts");
+            let group = Pid::from_child(&wrapper);
+            wrapper.wait().expect("the shell ends");
+            assert!(test_kill_process_group(group).is_ok(), "nothing was left by {script}");
+            end_leftovers(group);
+            assert!(test_kill_process_group(group).is_err(), "something is left by {script}");
+        }
+    }
 }
