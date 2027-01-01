@@ -1,0 +1,13 @@
+#!/bin/sh
+# Starts the login screen that was here before when the one of RUNOME does not work.
+replaced=/var/lib/rdm/replaced
+# Debian names the login screen in this file too, and some do not start without their name in it.
+chosen=/etc/X11/default-display-manager
+
+service=getty@tty1.service
+if [ -e "$replaced" ] && [ -e "$(cat "$replaced")" ]; then
+    service=$(basename "$(cat "$replaced")")
+    [ ! -e "$replaced-program" ] || cp "$replaced-program" "$chosen"
+fi
+echo "The login screen of RUNOME does not work, so $service starts."
+exec systemctl start --no-block "$service"

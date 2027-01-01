@@ -2,19 +2,22 @@
 
 use std::{
     collections::BTreeMap,
-    fs, io,
+    env, fs, io,
     path::{Path, PathBuf},
 };
 
 use rdm::messages::{Desktop, DisplayKind};
 use tracing::warn;
 
-const FOLDERS: [(DisplayKind, &str); 4] = [
-    (DisplayKind::Wayland, "/usr/local/share/wayland-sessions"),
-    (DisplayKind::Wayland, "/usr/share/wayland-sessions"),
-    (DisplayKind::X11, "/usr/local/share/xsessions"),
-    (DisplayKind::X11, "/usr/share/xsessions"),
+use crate::keyfile::{is_on, section};
+
+/// Where the descriptions are among the shared data.
+const FOLDERS: [(DisplayKind, &str); 2] = [
+    (DisplayKind::Wayland, "wayland-sessions"),
+    (DisplayKind::X11, "xsessions"),
 ];
+const USUAL_DATA_FOLDERS: &str = "/usr/local/share:/usr/share";
+const USUAL_PROGRAM_FOLDERS: &str = "/usr/local/bin:/usr/bin";
 /// Draws the windows of desktops for X11.
 const X_SERVER: &str = "Xorg";
 /// The desktop that is chosen unless the user takes another one.
@@ -31,18 +34,9 @@ pub struct Installed {
 
 /// Reads one description of a desktop, or nothing if it is hidden or broken.
 fn parse(id: &str, display: DisplayKind, text: &str, has_program: impl Fn(&str) -> bool) -> Option<Installed> {
-    let mut values = BTreeMap::new();
-    let mut is_entry = false;
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            is_entry = line == "[Desktop Entry]";
-        } else if is_entry && let Some((key, value)) = line.split_once('=') {
-            values.insert(key.trim(), value.trim());
-        }
-    }
-    let is_set = |key: &str| values.get(key) == Some(&"true");
+    let values = section(text, "Desktop Entry");
     let is_missing = values.get("TryExec").is_some_and(|program| !has_program(program));
-    if is_set("Hidden") || is_set("NoDisplay") || is_missing {
+    if is_on(&values, "Hidden") || is_on(&values, "NoDisplay") || is_missing {
         return None;
     }
     let names = values.get("DesktopNames").copied().unwrap_or_default();
@@ -67,20 +61,26 @@ fn parse(id: &str, display: DisplayKind, text: &str, has_program: impl Fn(&str) 
     })
 }
 
-fn is_installed(program: &str) -> bool {
-    const PROGRAM_FOLDERS: [&str; 2] = ["/usr/local/bin", "/usr/bin"];
-    // An absolute program replaces the folder it is joined to.
-    PROGRAM_FOLDERS
-        .iter()
-        .any(|folder| Path::new(folder).join(program).is_file())
+/// Returns the folders in a variable, or the usual ones if the system does not name any.
+fn folders(variable: &str, usual: &str) -> Vec<PathBuf> {
+    let named = env::var_os(variable).filter(|folders| !folders.is_empty());
+    env::split_paths(&named.unwrap_or_else(|| usual.into())).collect()
 }
 
-fn files_in(folder: &str) -> Vec<PathBuf> {
+fn is_installed(program: &str) -> bool {
+    // An absolute program replaces the folder it is joined to.
+    folders("PATH", USUAL_PROGRAM_FOLDERS)
+        .into_iter()
+        .chain(env::split_paths(USUAL_PROGRAM_FOLDERS))
+        .any(|folder| folder.join(program).is_file())
+}
+
+fn files_in(folder: &Path) -> Vec<PathBuf> {
     match fs::read_dir(folder) {
         Ok(entries) => entries.filter_map(|entry| Some(entry.ok()?.path())).collect(),
         Err(error) => {
             if error.kind() != io::ErrorKind::NotFound {
-                warn!(%error, folder, "The desktops cannot be listed");
+                warn!(%error, folder = %folder.display(), "The desktops cannot be listed");
             }
             Vec::new()
         }
@@ -91,10 +91,12 @@ fn files_in(folder: &str) -> Vec<PathBuf> {
 pub fn installed() -> Vec<Installed> {
     let mut found: BTreeMap<String, Installed> = BTreeMap::new();
     let has_x_server = is_installed(X_SERVER);
+    let shared = folders("XDG_DATA_DIRS", USUAL_DATA_FOLDERS);
     let usable = FOLDERS
         .iter()
         .filter(|(display, _)| has_x_server || *display == DisplayKind::Wayland);
-    let files = usable.flat_map(|(display, folder)| files_in(folder).into_iter().map(|file| (*display, file)));
+    let places = usable.flat_map(|(display, name)| shared.iter().map(move |folder| (*display, folder.join(name))));
+    let files = places.flat_map(|(display, folder)| files_in(&folder).into_iter().map(move |file| (display, file)));
     for (display, file) in files {
         let is_description = file.extension().is_some_and(|ending| ending == "desktop");
         let Some(id) = file
@@ -139,6 +141,14 @@ mod tests {
         assert_eq!(installed.desktop.name, "RUNOME");
         assert_eq!(installed.command, "runome-session --a b");
         assert_eq!(installed.names, "RUNOME:GNOME");
+    }
+
+    #[test]
+    fn the_usual_folders_count_when_the_system_names_none() {
+        let usual = [PathBuf::from("/usr/local/share"), PathBuf::from("/usr/share")];
+        assert_eq!(folders("RDM_TEST_NOT_SET", USUAL_DATA_FOLDERS), usual);
+        assert!(is_installed("sh"));
+        assert!(!is_installed("no-such-program"));
     }
 
     #[test]

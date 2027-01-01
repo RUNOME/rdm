@@ -1,0 +1,9 @@
+#%PAM-1.0
+auth      required    pam_succeed_if.so user != root quiet
+auth      requisite   pam_nologin.so
+auth      required    pam_permit.so
+account   include     login
+password  required    pam_deny.so
+session   include     login
+-session  optional    pam_gnome_keyring.so auto_start
+-session  optional    pam_oo7.so auto_start

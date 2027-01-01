@@ -1,0 +1,6 @@
+[Unit]
+Description=Login screen in place of the one of RUNOME
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/lib/rdm/old-login-screen

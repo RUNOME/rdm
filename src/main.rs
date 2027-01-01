@@ -1,8 +1,12 @@
 //! The login manager of the RUNOME desktop.
 
 mod accounts;
+mod computer;
+mod configuration;
 mod desktops;
+mod keyfile;
 mod manager;
+mod switching;
 mod worker;
 
 use std::{
@@ -16,11 +20,14 @@ use std::{
 };
 
 use nix::unistd::{User, geteuid};
-use rdm::messages::{GREETER_SOCKET, PowerAction};
+use rdm::messages::GREETER_SOCKET;
 use tracing::{error, warn};
 use tracing_subscriber::EnvFilter;
 
-use crate::manager::{Manager, Settings};
+use crate::{
+    computer::System,
+    manager::{Manager, Settings},
+};
 
 const HELP: &str = "rdm, the login manager of the RUNOME desktop
 
@@ -37,6 +44,8 @@ const SESSION_PROGRAM: &str = "rdm-session";
 /// Where the session program is when it is not next to this one.
 const LIBRARY_FOLDER: &str = "/usr/lib/rdm";
 const MEMORY_FILE: &str = "/var/lib/rdm/choices.json";
+/// What the owner of the computer decided about logins.
+const CONFIGURATION_FILE: &str = "/etc/rdm/custom.conf";
 const KEYBOARD_FILE: &str = "/etc/vconsole.conf";
 const TERMINALS: std::ops::RangeInclusive<u32> = 1..=63;
 /// What the system says about the language, which every session needs.
@@ -137,58 +146,6 @@ fn open_socket(greeter: &User) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
-fn change_power(action: PowerAction) -> Result<(), String> {
-    let method = match action {
-        PowerAction::Suspend => "Suspend",
-        PowerAction::Restart => "Reboot",
-        PowerAction::PowerOff => "PowerOff",
-    };
-    zbus::block_on(async {
-        let bus = zbus::Connection::system().await?;
-        let is_interactive = false;
-        let logind = "org.freedesktop.login1";
-        bus.call_method(
-            Some(logind),
-            "/org/freedesktop/login1",
-            Some("org.freedesktop.login1.Manager"),
-            method,
-            &is_interactive,
-        )
-        .await
-        .map(drop)
-    })
-    .or_else(|error: zbus::Error| {
-        if is_in_progress(&error) {
-            return Ok(());
-        }
-        Err(error.to_string())
-    })
-}
-
-/// Returns whether the computer already does what it was asked for, such as after closing the lid.
-fn is_in_progress(error: &zbus::Error) -> bool {
-    const IN_PROGRESS: &str = "org.freedesktop.login1.OperationInProgress";
-    matches!(error, zbus::Error::MethodError(name, ..) if name.as_str() == IN_PROGRESS)
-}
-
-/// Brings the text console to the front, on which the login screen appears.
-fn show_terminal(number: u32) -> zbus::Result<()> {
-    zbus::block_on(async {
-        let bus = zbus::Connection::system().await?;
-        let logind = "org.freedesktop.login1";
-        let seat = "org.freedesktop.login1.Seat";
-        bus.call_method(
-            Some(logind),
-            "/org/freedesktop/login1/seat/seat0",
-            Some(seat),
-            "SwitchTo",
-            &number,
-        )
-        .await
-        .map(drop)
-    })
-}
-
 fn run(options: Options) -> Result<(), AnyError> {
     if !geteuid().is_root() {
         return Err("only the system can start the login manager, see --help".into());
@@ -196,9 +153,6 @@ fn run(options: Options) -> Result<(), AnyError> {
     let greeter = User::from_name(GREETER_ACCOUNT)?
         .ok_or_else(|| format!("the account {GREETER_ACCOUNT} is missing, which systemd-sysusers creates"))?;
     let listener = open_socket(&greeter)?;
-    if let Err(error) = show_terminal(options.terminal) {
-        warn!(%error, "The login screen may be on a console that is not shown");
-    }
     let settings = Settings {
         session_program: session_program()?,
         greeter_account: greeter.name,
@@ -207,9 +161,13 @@ fn run(options: Options) -> Result<(), AnyError> {
         terminal: options.terminal,
         memory_file: MEMORY_FILE.into(),
         variables: common_variables(),
-        power: change_power,
+        configuration: configuration::load(Path::new(CONFIGURATION_FILE)),
     };
-    Manager::new(settings, listener)?.run()?;
+    let mut manager = Manager::new(settings, Box::new(System), listener)?;
+    if let Err(error) = switching::start(manager.events()) {
+        warn!(%error, "Nobody can switch to another account");
+    }
+    manager.run()?;
     Ok(())
 }
 
@@ -259,21 +217,5 @@ mod tests {
         let expected = [("XKB_DEFAULT_LAYOUT", "de"), ("XKB_DEFAULT_VARIANT", "nodeadkeys")];
         let expected = expected.map(|(name, value)| (name.to_owned(), value.to_owned()));
         assert_eq!(keyboard_variables(file), expected);
-    }
-
-    /// Returns what a call gives when the other side answers with an error.
-    fn refusal(name: &str) -> zbus::Error {
-        let call = zbus::Message::method_call("/", "Suspend").build(&());
-        let call = call.expect("the call is valid");
-        let answer = zbus::Message::error(&call.header(), name).build(&("no",));
-        answer.expect("the answer is valid").into()
-    }
-
-    #[test]
-    fn a_computer_that_already_goes_to_sleep_did_what_was_asked() {
-        assert!(is_in_progress(&refusal("org.freedesktop.login1.OperationInProgress")));
-        assert!(!is_in_progress(&refusal(
-            "org.freedesktop.login1.SleepVerbNotSupported"
-        )));
     }
 }

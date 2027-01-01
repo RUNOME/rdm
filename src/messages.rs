@@ -1,6 +1,9 @@
 //! Messages that are sent as one line of JSON each.
 
-use std::io::{self, BufRead, Read, Write};
+use std::{
+    io::{self, BufRead, Read, Write},
+    path::PathBuf,
+};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use zeroize::{Zeroize, Zeroizing};
@@ -16,6 +19,16 @@ pub struct Account {
     pub name: String,
     /// The name people use, which is the account name without a better one.
     pub full_name: String,
+    pub picture: Option<PathBuf>,
+    /// Whether a desktop of this account runs already.
+    pub is_logged_in: bool,
+}
+
+/// Somebody who is logged in without a password when nobody uses the login screen for some time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimedLogin {
+    pub account: String,
+    pub seconds: u32,
 }
 
 /// A desktop to log in to.
@@ -41,6 +54,7 @@ pub enum ToGreeter {
         last_account: Option<String>,
         /// The desktop each account used last, as pairs of account and desktop.
         last_desktops: Vec<(String, String)>,
+        timed_login: Option<TimedLogin>,
     },
     /// A question that needs an answer.
     Ask { text: String, is_secret: bool },
@@ -54,9 +68,14 @@ pub enum ToGreeter {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FromGreeter {
-    Begin { account: String, desktop: String },
+    Begin {
+        account: String,
+        desktop: String,
+    },
     Answer(Zeroizing<String>),
     Cancel,
+    /// Nobody used the login screen for as long as the timed login waits.
+    TimeIsUp,
     Power(PowerAction),
 }
 
@@ -66,6 +85,8 @@ pub enum Class {
     /// The login screen, which needs no password.
     Greeter,
     User,
+    /// Somebody the owner of the computer lets in without a password.
+    Automatic,
 }
 
 /// What draws the windows of a desktop.

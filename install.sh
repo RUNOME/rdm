@@ -8,11 +8,15 @@ root=${DESTDIR:-}
 files="\
 755 $built/rdm /usr/bin/rdm
 755 $built/rdm-session /usr/lib/rdm/rdm-session
+755 data/old-login-screen /usr/lib/rdm/old-login-screen
 644 data/rdm.service /usr/lib/systemd/system/rdm.service
+644 data/rdm-failed.service /usr/lib/systemd/system/rdm-failed.service
 644 data/rdm.sysusers /usr/lib/sysusers.d/rdm.conf
 644 data/rdm.tmpfiles /usr/lib/tmpfiles.d/rdm.conf
 644 data/rdm-password.pam /usr/lib/pam.d/rdm-password
 644 data/rdm-greeter.pam /usr/lib/pam.d/rdm-greeter
+644 data/rdm-autologin.pam /usr/lib/pam.d/rdm-autologin
+644 data/rdm.dbus.conf /usr/share/dbus-1/system.d/rdm.conf
 644 data/rdm.cil /usr/share/rdm/rdm.cil
 755 data/rdm.openrc /usr/share/rdm/openrc
 755 data/rdm.runit /usr/share/rdm/runit"

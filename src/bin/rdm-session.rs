@@ -8,7 +8,7 @@ use std::{
     fs::OpenOptions,
     io::{self, BufReader, Stdin},
     os::unix::process::CommandExt,
-    process::{Child, Command, ExitCode, Stdio},
+    process::{self, Child, Command, ExitCode, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, channel},
     thread,
     time::{Duration, Instant},
@@ -25,6 +25,8 @@ use tracing_subscriber::EnvFilter;
 
 const USER_RULES: &str = "rdm-password";
 const GREETER_RULES: &str = "rdm-greeter";
+/// For accounts that need no password, as the owner of the computer decided.
+const AUTOMATIC_RULES: &str = "rdm-autologin";
 /// Tells this program to become the user instead of logging one in.
 const LAUNCH: &str = "--launch";
 /// Tells this program to start an X server and a desktop on it, as the user.
@@ -35,6 +37,8 @@ const CONSOLE_SHELL: &str = "console-shell";
 const DIRECT: &str = "direct";
 const SEAT: &str = "seat0";
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin";
+/// The exit status of a login that nobody waits for any more.
+const CANCELLED: i32 = 2;
 /// How long a desktop may take to close its programs.
 const STOP_TIME: Duration = Duration::from_secs(10);
 /// How long programs that outlive the desktop may take to end.
@@ -61,7 +65,8 @@ impl Conversation {
         tell(&FromSession::Ask { text, is_secret }).map_err(|_| ErrorCode::CONV_ERR)?;
         match receive(&mut self.input) {
             Ok(Some(ToSession::Answer(answer))) => CString::new(answer.as_bytes()).map_err(|_| ErrorCode::CONV_ERR),
-            _ => Err(ErrorCode::ABORT),
+            // The login rules would count an error as a wrong password and lock the account after a few.
+            _ => process::exit(CANCELLED),
         }
     }
 
@@ -96,7 +101,9 @@ fn refusal(code: ErrorCode) -> &'static str {
     match code {
         ErrorCode::ACCT_EXPIRED => "This account has expired.",
         ErrorCode::MAXTRIES => "There were too many wrong attempts. Try again later.",
-        ErrorCode::AUTH_ERR | ErrorCode::USER_UNKNOWN | ErrorCode::PERM_DENIED => "That did not work. Try again.",
+        ErrorCode::AUTH_ERR | ErrorCode::USER_UNKNOWN | ErrorCode::PERM_DENIED => {
+            "Sorry, that didn’t work. Please try again."
+        }
         _ => "The login is not possible right now. The system log says why.",
     }
 }
@@ -117,7 +124,7 @@ fn check(context: &mut Context<Conversation>, class: Class) -> Result<(), pam_cl
 fn session_variables(plan: &SessionPlan) -> Vec<(String, String)> {
     let class = match plan.class {
         Class::Greeter => "greeter",
-        Class::User => "user",
+        Class::User | Class::Automatic => "user",
     };
     let kind = match plan.display {
         DisplayKind::Wayland => "wayland",
@@ -145,8 +152,8 @@ fn terminal_file(number: u32) -> String {
 fn start(plan: &SessionPlan, account: &str, session: &Session<Conversation>) -> io::Result<Child> {
     let kind = match (plan.class, plan.display) {
         (Class::Greeter, _) => DIRECT,
-        (Class::User, DisplayKind::Wayland) => LOGIN_SHELL,
-        (Class::User, DisplayKind::X11) => CONSOLE_SHELL,
+        (Class::User | Class::Automatic, DisplayKind::Wayland) => LOGIN_SHELL,
+        (Class::User | Class::Automatic, DisplayKind::X11) => CONSOLE_SHELL,
     };
     let own_program = env::current_exe()?;
     let line = match plan.display {
@@ -232,6 +239,7 @@ fn serve() -> Result<ExitCode, AnyError> {
     let rules = match plan.class {
         Class::Greeter => GREETER_RULES,
         Class::User => USER_RULES,
+        Class::Automatic => AUTOMATIC_RULES,
     };
     let mut context = Context::new(rules, Some(&plan.account), Conversation { input })
         .map_err(|error| error.into_without_payload())?;

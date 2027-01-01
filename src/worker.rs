@@ -55,6 +55,11 @@ impl Worker {
         self.id
     }
 
+    /// Returns the number of the process, which belongs to the session once that is open.
+    pub fn process(&self) -> u32 {
+        self.child.id()
+    }
+
     pub fn send(&mut self, message: &ToSession) {
         let sent = self.input.as_mut().map(|input| send(input, message));
         if let Some(Err(error)) = sent {
