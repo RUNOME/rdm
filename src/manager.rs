@@ -31,7 +31,7 @@ const SESSION_PATIENCE: Duration = Duration::from_secs(25);
 const SHORT_LIFE: Duration = Duration::from_secs(10);
 const MAX_SHORT_LIVES: u32 = 3;
 /// How long a login screen may take to report, which a hanging graphics driver would delay forever.
-const SCREEN_PATIENCE: Duration = Duration::from_secs(30);
+const SCREEN_PATIENCE: Duration = Duration::from_secs(20);
 const MAX_NAME_BYTES: usize = 256;
 /// Text consoles for more than one desktop, after those that the system gives to text logins.
 const SPARE_TERMINALS: std::ops::RangeInclusive<u32> = 7..=12;

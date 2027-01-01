@@ -9,7 +9,8 @@ StartLimitBurst=2
 
 [Service]
 ExecStart=/usr/bin/rdm
-Restart=on-failure
+# An exit with an error means that several login screens failed already, so only a crash leads to another try.
+Restart=on-abnormal
 KillMode=mixed
 KeyringMode=shared
 RuntimeDirectory=rdm
